@@ -166,11 +166,23 @@ def collect_bouquet_files(base_dir: Path) -> List[Path]:
 
 # --- Przetwarzanie jednego pliku
 def process_file(path: Path, name_needles: List[str], ref_needles: Set[str],
-                 ids_from_lamedb: Set[str], dry_run: bool, debug: bool) -> int:
+                 ids_from_lamedb: Set[str], bouquet_keys, dry_run: bool, debug: bool) -> int:
+    
     name_keys = [name_key(n) for n in name_needles if n.strip()]
     ref_tokens_exact = {norm_ref_token(r) for r in ref_needles if r.strip()}
 
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+
+    bouquet_name = read_bouquet_name(lines)
+    bouquet_key = name_key(bouquet_name)
+
+    # filtr bukietu
+    if bouquet_keys:
+        if not any(bk in bouquet_key for bk in bouquet_keys):
+            if debug:
+                print(f"[skip] {path} (bukiet='{bouquet_name}')")
+            return 0
+
     out: List[str] = []
     removed = 0
     i, N = 0, len(lines)
@@ -209,19 +221,25 @@ def process_file(path: Path, name_needles: List[str], ref_needles: Set[str],
         out.append(line); i += 1
 
     if not dry_run and removed > 0:
-        path.with_suffix(path.suffix + ".bak").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        #path.with_suffix(path.suffix + ".bak").write_text("\n".join(lines) + "\n", encoding="utf-8")
         path.write_text("\n".join(out) + "\n", encoding="utf-8")
     return removed
 
 # --- Przetwarzanie katalogu
 def process_dir(base_dir: Path, name_needles: List[str], ref_needles: Set[str],
-                ids_from_lamedb: Set[str], dry_run: bool, debug: bool) -> int:
+                ids_from_lamedb: Set[str], bouquet_keys, dry_run: bool, debug: bool) -> int:
     total = 0
     files = collect_bouquet_files(base_dir)
     if debug: print(f"[scan] plików bukietów: {len(files)}")
     for p in files:
-        total += process_file(p, name_needles, ref_needles, ids_from_lamedb, dry_run, debug)
+        total += process_file(p, name_needles, ref_needles, ids_from_lamedb, bouquet_keys, dry_run, debug)
     return total
+
+def read_bouquet_name(lines):
+    for l in lines:
+        if l.startswith("#NAME"):
+            return cleanse(l[5:])
+    return ""
 
 # --- CLI
 def main():
@@ -233,10 +251,14 @@ def main():
     parser.add_option("-l","--lamedb", dest="lamedb",    help="Ścieżka do lamedb/lamedb5 lub katalogu")
     parser.add_option("--dry-run", action="store_true", dest="dry_run", default=False, help="Podgląd (bez zapisu)")
     parser.add_option("--debug",   action="store_true", dest="debug",   default=False, help="Diagnostyka")
+    parser.add_option("-b", "--bouquets", dest="bouquets", help="Usuwaj kanały tylko z wybranych bukietów (CSV, np. 'Canal+ France,Canal+ 4K')" )
 
     (o, _a) = parser.parse_args()
     if not o.directory: parser.error("Podaj katalog przez --dir")
     if not o.names and not o.refs: parser.error("Podaj co najmniej --names lub --refs")
+
+    bouquet_filters = [s.strip() for s in o.bouquets.split(",")] if o.bouquets else []
+    bouquet_keys = [name_key(b) for b in bouquet_filters]
 
     base_dir = Path(o.directory)
     names = [s.strip() for s in o.names.split(",")] if o.names else []
@@ -255,7 +277,7 @@ def main():
     elif names and o.debug:
         print("[lamedb] nie znaleziono (podaj --lamedb)")
 
-    removed = process_dir(base_dir, names, refs, ids_from_lamedb, o.dry_run, o.debug)
+    removed = process_dir(base_dir, names, refs, ids_from_lamedb, bouquet_keys, o.dry_run, o.debug)
     print(f"(dry-run) Do usunięcia: {removed}" if o.dry_run else f"Usunięto {removed} wpisów")
 
 if __name__ == "__main__":

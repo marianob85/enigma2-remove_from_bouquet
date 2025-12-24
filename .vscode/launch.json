@@ -14,7 +14,9 @@
                 "--dir",
                 "d:/Source/SvnDocuments/Settings/ChannelLists/Enigma2",
                 "--names",
-                "CANAL+ EXTRA"
+                "CANAL+ EXTRA, CANAL+ 4K",
+                "--bouquets",
+                "Polskie"
             ]
         }
     ]
